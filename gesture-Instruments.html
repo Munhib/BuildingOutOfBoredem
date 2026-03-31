@@ -1,0 +1,1140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AirChords</title>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;700;900&family=DM+Mono:wght@300;400;500&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet">
+    <style>
+        *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+        :root {
+            --bg: #0c0b09;
+            --surface: #141210;
+            --panel: #1a1714;
+            --border: rgba(255,255,255,0.07);
+            --border-warm: rgba(212,160,80,0.25);
+            --gold: #d4a050;
+            --gold-dim: rgba(212,160,80,0.5);
+            --gold-glow: rgba(212,160,80,0.15);
+            --cream: #f0e8d8;
+            --muted: rgba(240,232,216,0.45);
+            --white: #ffffff;
+            --green: #4ade80;
+            --green-dim: rgba(74,222,128,0.2);
+            --piano-white: #f5f0e8;
+            --piano-black: #1a1410;
+        }
+
+        body {
+            font-family: 'DM Sans', sans-serif;
+            background: var(--bg);
+            color: var(--cream);
+            overflow: hidden;
+            height: 100vh;
+        }
+
+        /* Subtle noise texture overlay */
+        body::after {
+            content: '';
+            position: fixed; inset: 0;
+            background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.03'/%3E%3C/svg%3E");
+            pointer-events: none; z-index: 9999; opacity: 0.4;
+        }
+
+        .layout {
+            display: grid;
+            grid-template-columns: 1fr 280px;
+            grid-template-rows: 1fr;
+            height: 100vh;
+            gap: 0;
+        }
+
+        /* ── LEFT: MAIN STAGE ── */
+        .stage {
+            display: flex;
+            flex-direction: column;
+            padding: 24px 24px 24px 28px;
+            gap: 16px;
+            border-right: 1px solid var(--border);
+        }
+
+        .stage-header {
+            display: flex;
+            align-items: baseline;
+            justify-content: space-between;
+            padding-bottom: 14px;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .brand {
+            display: flex;
+            align-items: baseline;
+            gap: 12px;
+        }
+
+        .logo {
+            font-family: 'Playfair Display', serif;
+            font-size: 2rem;
+            font-weight: 900;
+            color: var(--cream);
+            letter-spacing: -0.5px;
+        }
+
+        .logo span {
+            color: var(--gold);
+        }
+
+        .tagline {
+            font-family: 'DM Mono', monospace;
+            font-size: 0.65rem;
+            color: var(--muted);
+            letter-spacing: 2px;
+            text-transform: uppercase;
+        }
+
+        /* Mode badge */
+        .mode-badge {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 6px 14px;
+            border: 1px solid var(--border-warm);
+            border-radius: 4px;
+            background: var(--gold-glow);
+            font-family: 'DM Mono', monospace;
+            font-size: 0.7rem;
+            letter-spacing: 2px;
+            color: var(--gold);
+            text-transform: uppercase;
+            transition: all 0.4s ease;
+        }
+
+        .mode-badge.piano-mode {
+            border-color: rgba(74,222,128,0.3);
+            background: rgba(74,222,128,0.08);
+            color: var(--green);
+        }
+
+        .mode-dot {
+            width: 6px; height: 6px;
+            border-radius: 50%;
+            background: var(--gold);
+            animation: blink 2s ease-in-out infinite;
+        }
+
+        .mode-badge.piano-mode .mode-dot {
+            background: var(--green);
+        }
+
+        @keyframes blink {
+            0%,100% { opacity: 1; }
+            50% { opacity: 0.3; }
+        }
+
+        /* Video area */
+        .video-wrap {
+            position: relative;
+            flex: 1;
+            border-radius: 12px;
+            overflow: hidden;
+            background: #080706;
+            border: 1px solid var(--border);
+        }
+
+        /* Corner accents */
+        .video-wrap::before, .video-wrap::after {
+            content: '';
+            position: absolute;
+            width: 20px; height: 20px;
+            border-color: var(--gold-dim);
+            border-style: solid;
+            z-index: 4;
+            pointer-events: none;
+            transition: border-color 0.4s;
+        }
+        .video-wrap::before { top: 12px; left: 12px; border-width: 2px 0 0 2px; }
+        .video-wrap::after  { top: 12px; right: 12px; border-width: 2px 2px 0 0; }
+        .video-wrap .corner-bl, .video-wrap .corner-br {
+            position: absolute;
+            width: 20px; height: 20px;
+            border-color: var(--gold-dim);
+            border-style: solid;
+            z-index: 4;
+            pointer-events: none;
+            transition: border-color 0.4s;
+        }
+        .video-wrap .corner-bl { bottom: 12px; left: 12px; border-width: 0 0 2px 2px; }
+        .video-wrap .corner-br { bottom: 12px; right: 12px; border-width: 0 2px 2px 0; }
+
+        .video-wrap.piano-active::before,
+        .video-wrap.piano-active::after,
+        .video-wrap.piano-active .corner-bl,
+        .video-wrap.piano-active .corner-br {
+            border-color: rgba(74,222,128,0.4);
+        }
+
+        #webcam {
+            width: 100%; height: 100%;
+            object-fit: cover;
+            transform: scaleX(-1);
+        }
+
+        #canvas {
+            position: absolute; inset: 0;
+            width: 100%; height: 100%;
+            transform: scaleX(-1);
+            z-index: 1;
+        }
+
+        /* Big chord / note display */
+        .overlay-display {
+            position: absolute;
+            bottom: 28px; left: 50%;
+            transform: translateX(-50%);
+            z-index: 3;
+            text-align: center;
+            pointer-events: none;
+        }
+
+        .current-label {
+            font-family: 'DM Mono', monospace;
+            font-size: 0.65rem;
+            letter-spacing: 3px;
+            color: var(--muted);
+            text-transform: uppercase;
+            margin-bottom: 4px;
+        }
+
+        .current-value {
+            font-family: 'Playfair Display', serif;
+            font-size: 4.5rem;
+            font-weight: 900;
+            color: var(--cream);
+            opacity: 0;
+            transform: translateY(8px);
+            transition: all 0.25s cubic-bezier(0.34,1.56,0.64,1);
+            text-shadow: 0 0 40px rgba(212,160,80,0.3);
+            line-height: 1;
+        }
+
+        .current-value.active {
+            opacity: 1;
+            transform: translateY(0);
+        }
+
+        .current-value.piano-val {
+            font-size: 3.5rem;
+            text-shadow: 0 0 40px rgba(74,222,128,0.3);
+            color: var(--green);
+        }
+
+        /* Piano mode keys overlay — top center hint */
+        .piano-hint {
+            position: absolute;
+            top: 20px; left: 50%;
+            transform: translateX(-50%);
+            z-index: 3;
+            display: none;
+            gap: 3px;
+            pointer-events: none;
+        }
+
+        .piano-hint.visible { display: flex; }
+
+        .hint-key {
+            width: 18px; height: 50px;
+            background: var(--piano-white);
+            border-radius: 0 0 3px 3px;
+            border: 1px solid rgba(0,0,0,0.3);
+            opacity: 0.5;
+            transition: all 0.15s;
+        }
+
+        .hint-key.black {
+            width: 12px; height: 32px;
+            background: var(--piano-black);
+            margin: 0 -6px;
+            z-index: 1;
+            border-radius: 0 0 2px 2px;
+        }
+
+        .hint-key.lit {
+            opacity: 1;
+            background: var(--gold);
+            box-shadow: 0 0 12px rgba(212,160,80,0.6);
+        }
+
+        /* Status bar */
+        .status-bar {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 8px 14px;
+            background: var(--panel);
+            border-radius: 6px;
+            border: 1px solid var(--border);
+        }
+
+        .status-dot {
+            width: 7px; height: 7px;
+            border-radius: 50%;
+            background: var(--muted);
+            flex-shrink: 0;
+            transition: background 0.3s;
+        }
+
+        .status-dot.ready { background: var(--green); box-shadow: 0 0 8px rgba(74,222,128,0.5); }
+
+        .status-text {
+            font-family: 'DM Mono', monospace;
+            font-size: 0.7rem;
+            color: var(--muted);
+            letter-spacing: 0.5px;
+        }
+
+        /* Waveform */
+        .waveform {
+            height: 36px;
+            display: flex;
+            align-items: center;
+            gap: 2px;
+            margin-left: auto;
+        }
+
+        .wave-bar {
+            width: 3px;
+            border-radius: 2px;
+            background: var(--border-warm);
+            height: 30%;
+            transition: height 0.08s ease, background 0.2s;
+        }
+
+        .wave-bar.lit {
+            background: var(--gold);
+        }
+
+        /* ── RIGHT: PANEL ── */
+        .panel {
+            display: flex;
+            flex-direction: column;
+            padding: 24px 20px;
+            gap: 20px;
+            overflow-y: auto;
+            scrollbar-width: none;
+        }
+
+        .panel::-webkit-scrollbar { display: none; }
+
+        .start-btn {
+            font-family: 'DM Mono', monospace;
+            font-size: 0.75rem;
+            letter-spacing: 3px;
+            font-weight: 500;
+            padding: 14px;
+            background: var(--gold);
+            color: var(--bg);
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            text-transform: uppercase;
+            transition: all 0.2s ease;
+            width: 100%;
+        }
+
+        .start-btn:hover:not(:disabled) {
+            background: #e8b860;
+            transform: translateY(-1px);
+            box-shadow: 0 4px 20px rgba(212,160,80,0.3);
+        }
+
+        .start-btn:disabled {
+            opacity: 0.4;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        /* Section */
+        .panel-section {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .section-label {
+            font-family: 'DM Mono', monospace;
+            font-size: 0.6rem;
+            letter-spacing: 3px;
+            text-transform: uppercase;
+            color: var(--gold);
+            padding-bottom: 8px;
+            border-bottom: 1px solid var(--border-warm);
+            margin-bottom: 2px;
+        }
+
+        /* Chord rows */
+        .chord-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 9px 12px;
+            border-radius: 6px;
+            border: 1px solid transparent;
+            transition: all 0.2s ease;
+            cursor: default;
+        }
+
+        .chord-row:hover {
+            background: rgba(255,255,255,0.03);
+            border-color: var(--border);
+        }
+
+        .chord-row.active {
+            background: var(--gold-glow);
+            border-color: var(--border-warm);
+        }
+
+        .chord-gesture {
+            font-size: 0.8rem;
+            color: var(--muted);
+            font-weight: 300;
+        }
+
+        .chord-row.active .chord-gesture {
+            color: var(--cream);
+        }
+
+        .chord-tag {
+            font-family: 'Playfair Display', serif;
+            font-size: 1rem;
+            font-weight: 700;
+            color: var(--muted);
+            transition: color 0.2s;
+        }
+
+        .chord-row.active .chord-tag {
+            color: var(--gold);
+        }
+
+        /* Piano key legend */
+        .note-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 7px 12px;
+            border-radius: 6px;
+            border: 1px solid transparent;
+            transition: all 0.2s ease;
+        }
+
+        .note-row.active {
+            background: rgba(74,222,128,0.08);
+            border-color: rgba(74,222,128,0.2);
+        }
+
+        .note-finger {
+            font-size: 0.75rem;
+            color: var(--muted);
+        }
+
+        .note-row.active .note-finger {
+            color: var(--cream);
+        }
+
+        .note-tag {
+            font-family: 'DM Mono', monospace;
+            font-size: 0.85rem;
+            color: var(--muted);
+        }
+
+        .note-row.active .note-tag {
+            color: var(--green);
+        }
+
+        /* Instructions */
+        .instructions {
+            padding: 14px;
+            background: var(--panel);
+            border-radius: 8px;
+            border: 1px solid var(--border);
+            font-size: 0.78rem;
+            line-height: 1.7;
+            color: var(--muted);
+        }
+
+        .instructions strong {
+            color: var(--cream);
+            font-weight: 500;
+        }
+
+        .instructions .tip {
+            display: flex;
+            align-items: flex-start;
+            gap: 8px;
+            margin-bottom: 6px;
+        }
+
+        .instructions .tip:last-child { margin-bottom: 0; }
+
+        .tip-icon {
+            color: var(--gold);
+            flex-shrink: 0;
+            margin-top: 1px;
+        }
+
+        /* Piano switch callout */
+        .piano-callout {
+            padding: 12px 14px;
+            background: rgba(74,222,128,0.06);
+            border: 1px solid rgba(74,222,128,0.2);
+            border-radius: 8px;
+            font-size: 0.75rem;
+            color: rgba(74,222,128,0.8);
+            line-height: 1.6;
+            display: flex;
+            gap: 8px;
+        }
+
+        /* Loading */
+        .loading {
+            position: fixed; inset: 0;
+            background: var(--bg);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 1000;
+            gap: 16px;
+            transition: opacity 0.5s ease;
+        }
+
+        .loading.hidden { opacity: 0; pointer-events: none; }
+
+        .loader-ring {
+            width: 44px; height: 44px;
+            border: 2px solid rgba(212,160,80,0.15);
+            border-top-color: var(--gold);
+            border-radius: 50%;
+            animation: spin 0.9s linear infinite;
+        }
+
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        .loader-text {
+            font-family: 'DM Mono', monospace;
+            font-size: 0.7rem;
+            color: var(--muted);
+            letter-spacing: 3px;
+            text-transform: uppercase;
+        }
+
+        /* Strum flash */
+        @keyframes strumFlash {
+            0%   { box-shadow: inset 0 0 0 2px transparent; }
+            20%  { box-shadow: inset 0 0 0 2px var(--gold); }
+            100% { box-shadow: inset 0 0 0 2px transparent; }
+        }
+
+        .video-wrap.strum {
+            animation: strumFlash 0.4s ease-out;
+        }
+
+        .video-wrap.piano-strum {
+            animation: pianoFlash 0.4s ease-out;
+        }
+
+        @keyframes pianoFlash {
+            0%   { box-shadow: inset 0 0 0 2px transparent; }
+            20%  { box-shadow: inset 0 0 0 2px var(--green); }
+            100% { box-shadow: inset 0 0 0 2px transparent; }
+        }
+
+        /* Scrollbar */
+        .panel { scrollbar-width: none; }
+    </style>
+</head>
+<body>
+
+<div class="loading" id="loading">
+    <div class="loader-ring"></div>
+    <div class="loader-text">Initializing AirChords</div>
+</div>
+
+<div class="layout">
+    <!-- LEFT STAGE -->
+    <div class="stage">
+        <div class="stage-header">
+            <div class="brand">
+                <div class="logo">Air<span>Chords</span></div>
+                <div class="tagline">Gesture Instrument</div>
+            </div>
+            <div class="mode-badge" id="modeBadge">
+                <div class="mode-dot"></div>
+                <span id="modeLabel">GUITAR</span>
+            </div>
+        </div>
+
+        <div class="video-wrap" id="videoWrap">
+            <div class="corner-bl"></div>
+            <div class="corner-br"></div>
+            <video id="webcam" autoplay playsinline></video>
+            <canvas id="canvas"></canvas>
+
+            <!-- Piano key hints -->
+            <div class="piano-hint" id="pianoHint">
+                <div class="hint-key"></div>
+                <div class="hint-key black"></div>
+                <div class="hint-key"></div>
+                <div class="hint-key black"></div>
+                <div class="hint-key"></div>
+                <div class="hint-key"></div>
+                <div class="hint-key black"></div>
+                <div class="hint-key"></div>
+                <div class="hint-key black"></div>
+                <div class="hint-key"></div>
+                <div class="hint-key black"></div>
+                <div class="hint-key"></div>
+            </div>
+
+            <div class="overlay-display">
+                <div class="current-label" id="displayLabel">Current Chord</div>
+                <div class="current-value" id="currentChord">—</div>
+            </div>
+        </div>
+
+        <div class="status-bar">
+            <div class="status-dot" id="statusDot"></div>
+            <div class="status-text" id="status">Ready to start</div>
+            <div class="waveform" id="waveform">
+                <div class="wave-bar"></div><div class="wave-bar"></div>
+                <div class="wave-bar"></div><div class="wave-bar"></div>
+                <div class="wave-bar"></div><div class="wave-bar"></div>
+                <div class="wave-bar"></div><div class="wave-bar"></div>
+                <div class="wave-bar"></div><div class="wave-bar"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- RIGHT PANEL -->
+    <div class="panel">
+        <button class="start-btn" id="startBtn">▶ Start Playing</button>
+
+        <!-- Guitar section -->
+        <div class="panel-section" id="guitarSection">
+            <div class="section-label">Guitar Chords</div>
+
+            <div class="chord-row" data-chord="Em">
+                <span class="chord-gesture">🖐 All fingers up</span>
+                <span class="chord-tag">Em</span>
+            </div>
+            <div class="chord-row" data-chord="Dm">
+                <span class="chord-gesture">☝ 1 finger down</span>
+                <span class="chord-tag">Dm</span>
+            </div>
+            <div class="chord-row" data-chord="Am">
+                <span class="chord-gesture">✌ 2 fingers down</span>
+                <span class="chord-tag">Am</span>
+            </div>
+            <div class="chord-row" data-chord="C">
+                <span class="chord-gesture">🤟 3 fingers (IMR)</span>
+                <span class="chord-tag">C</span>
+            </div>
+            <div class="chord-row" data-chord="G">
+                <span class="chord-gesture">🖖 3 alt pattern</span>
+                <span class="chord-tag">G</span>
+            </div>
+            <div class="chord-row" data-chord="F">
+                <span class="chord-gesture">✊ All fingers down</span>
+                <span class="chord-tag">F</span>
+            </div>
+        </div>
+
+        <!-- Piano section (hidden until mode switch) -->
+        <div class="panel-section" id="pianoSection" style="display:none;">
+            <div class="section-label">Piano Notes</div>
+            <div class="note-row" data-note="C4"><span class="note-finger">Left thumb</span><span class="note-tag">C4</span></div>
+            <div class="note-row" data-note="D4"><span class="note-finger">Left index</span><span class="note-tag">D4</span></div>
+            <div class="note-row" data-note="E4"><span class="note-finger">Left middle</span><span class="note-tag">E4</span></div>
+            <div class="note-row" data-note="F4"><span class="note-finger">Left ring</span><span class="note-tag">F4</span></div>
+            <div class="note-row" data-note="G4"><span class="note-finger">Left pinky</span><span class="note-tag">G4</span></div>
+            <div class="note-row" data-note="A4"><span class="note-finger">Right thumb</span><span class="note-tag">A4</span></div>
+            <div class="note-row" data-note="B4"><span class="note-finger">Right index</span><span class="note-tag">B4</span></div>
+            <div class="note-row" data-note="C5"><span class="note-finger">Right middle</span><span class="note-tag">C5</span></div>
+            <div class="note-row" data-note="D5"><span class="note-finger">Right ring</span><span class="note-tag">D5</span></div>
+            <div class="note-row" data-note="E5"><span class="note-finger">Right pinky</span><span class="note-tag">E5</span></div>
+        </div>
+
+        <!-- Instructions -->
+        <div class="instructions" id="guitarInstructions">
+            <div class="tip">
+                <span class="tip-icon">←</span>
+                <span><strong>Left hand</strong> forms chord shapes by curling fingers</span>
+            </div>
+            <div class="tip">
+                <span class="tip-icon">→</span>
+                <span><strong>Right hand</strong> strums with an up/down sweep</span>
+            </div>
+            <div class="tip">
+                <span class="tip-icon">♪</span>
+                <span>Sound plays only on strum movement</span>
+            </div>
+        </div>
+
+        <div class="instructions" id="pianoInstructions" style="display:none;">
+            <div class="tip">
+                <span class="tip-icon">♩</span>
+                <span>Each <strong>extended finger</strong> plays a note</span>
+            </div>
+            <div class="tip">
+                <span class="tip-icon">♩</span>
+                <span>Extend multiple fingers to <strong>play chords</strong></span>
+            </div>
+            <div class="tip">
+                <span class="tip-icon">↩</span>
+                <span>Show <strong>all 10 fingers</strong> to return to guitar mode</span>
+            </div>
+        </div>
+
+        <div class="piano-callout">
+            <span>🎹</span>
+            <span>Show <strong>all 10 fingers</strong> at once to switch to Piano mode!</span>
+        </div>
+    </div>
+</div>
+
+<script>
+    // ── AUDIO ──────────────────────────────────────────────────────
+    let audioContext;
+    let currentGain;
+
+    const noteFreqs = {
+        'C4': 261.63, 'D4': 293.66, 'E4': 329.63, 'F4': 349.23,
+        'G4': 392.00, 'A4': 440.00, 'B4': 493.88,
+        'C5': 523.25, 'D5': 587.33, 'E5': 659.25
+    };
+
+    const chordDefs = {
+        'C':  [261.63, 329.63, 392.00],
+        'G':  [392.00, 493.88, 587.33],
+        'D':  [293.66, 369.99, 440.00],
+        'Am': [220.00, 261.63, 329.63],
+        'Em': [329.63, 392.00, 493.88],
+        'F':  [349.23, 440.00, 523.25],
+        'Dm': [293.66, 349.23, 440.00]
+    };
+
+    function initAudio() {
+        audioContext = new (window.AudioContext || window.webkitAudioContext)();
+    }
+
+    function playGuitar(chordName, velocity = 0.3) {
+        if (!audioContext) return;
+        const freqs = chordDefs[chordName];
+        if (!freqs) return;
+        if (currentGain) currentGain.gain.exponentialRampToValueAtTime(0.001, audioContext.currentTime + 0.1);
+        const mg = audioContext.createGain();
+        mg.connect(audioContext.destination);
+        mg.gain.value = Math.min(velocity, 0.45);
+        currentGain = mg;
+
+        freqs.forEach(freq => {
+            const osc = audioContext.createOscillator();
+            const g = audioContext.createGain();
+            osc.type = 'triangle';
+            osc.frequency.value = freq;
+            g.gain.setValueAtTime(0, audioContext.currentTime);
+            g.gain.linearRampToValueAtTime(0.35, audioContext.currentTime + 0.02);
+            g.gain.exponentialRampToValueAtTime(0.001, audioContext.currentTime + 1.4);
+            osc.connect(g); g.connect(mg);
+            osc.start(audioContext.currentTime);
+            osc.stop(audioContext.currentTime + 1.4);
+        });
+        animateWave();
+    }
+
+    function playNote(noteName) {
+        if (!audioContext) return;
+        const freq = noteFreqs[noteName];
+        if (!freq) return;
+
+        const mg = audioContext.createGain();
+        mg.connect(audioContext.destination);
+        mg.gain.value = 0.25;
+
+        const osc = audioContext.createOscillator();
+        const g = audioContext.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = freq;
+        g.gain.setValueAtTime(0, audioContext.currentTime);
+        g.gain.linearRampToValueAtTime(0.4, audioContext.currentTime + 0.01);
+        g.gain.exponentialRampToValueAtTime(0.001, audioContext.currentTime + 0.8);
+        osc.connect(g); g.connect(mg);
+        osc.start(audioContext.currentTime);
+        osc.stop(audioContext.currentTime + 0.8);
+        animateWave();
+    }
+
+    function animateWave() {
+        const bars = document.querySelectorAll('.wave-bar');
+        bars.forEach((bar, i) => {
+            setTimeout(() => {
+                const h = Math.random() * 70 + 20;
+                bar.style.height = h + '%';
+                bar.classList.add('lit');
+                setTimeout(() => {
+                    bar.style.height = '20%';
+                    bar.classList.remove('lit');
+                }, 300 + i * 20);
+            }, i * 30);
+        });
+    }
+
+    // ── HAND TRACKING ─────────────────────────────────────────────
+    let hands, camera;
+    let leftHand = null, rightHand = null;
+    let currentChord = null;
+    let lastStrumTime = 0, lastRightHandY = null;
+    let isPianoMode = false;
+    let pianoModeCooldown = 0;
+    let lastPianoNotes = [];
+    let lastPianoTime = 0;
+
+    const STRUM_COOLDOWN  = 200;
+    const STRUM_THRESHOLD = 0.08;
+    const PIANO_COOLDOWN  = 600;
+
+    async function setupCamera() {
+        const video = document.getElementById('webcam');
+        const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 } });
+        video.srcObject = stream;
+        return new Promise(r => { video.onloadedmetadata = () => r(video); });
+    }
+
+    function identifyHands(results) {
+        leftHand = null; rightHand = null;
+        if (!results.multiHandLandmarks?.length) return;
+        if (results.multiHandedness?.length) {
+            results.multiHandLandmarks.forEach((lm, i) => {
+                const lbl = results.multiHandedness[i].label;
+                if (lbl === 'Right') leftHand = lm; else rightHand = lm;
+            });
+        } else {
+            const lms = results.multiHandLandmarks;
+            if (lms.length === 1) {
+                if (lms[0][0].x < 0.5) leftHand = lms[0]; else rightHand = lms[0];
+            } else if (lms.length >= 2) {
+                if (lms[0][0].x < lms[1][0].x) { leftHand = lms[0]; rightHand = lms[1]; }
+                else { leftHand = lms[1]; rightHand = lms[0]; }
+            }
+        }
+    }
+
+    function countExtendedFingers(landmarks) {
+        if (!landmarks) return 0;
+        const tips  = [4, 8, 12, 16, 20];
+        const bases = [3, 5,  9, 13, 17];
+        let count = 0;
+        // thumb
+        if (landmarks[4].x < landmarks[3].x) count++;
+        // other fingers
+        for (let i = 1; i < 5; i++) {
+            if (landmarks[tips[i]].y < landmarks[bases[i]].y - 0.02) count++;
+        }
+        return count;
+    }
+
+    function getExtendedFingerNames(landmarks, isLeft) {
+        if (!landmarks) return [];
+        const names = isLeft
+            ? ['thumb','index','middle','ring','pinky']
+            : ['thumb','index','middle','ring','pinky'];
+        const noteMapLeft  = { thumb:'C4', index:'D4', middle:'E4', ring:'F4', pinky:'G4' };
+        const noteMapRight = { thumb:'A4', index:'B4', middle:'C5', ring:'D5', pinky:'E5' };
+        const noteMap = isLeft ? noteMapLeft : noteMapRight;
+
+        const tips  = [4, 8, 12, 16, 20];
+        const bases = [3, 5,  9, 13, 17];
+        const extended = [];
+
+        // thumb
+        if (isLeft ? landmarks[4].x < landmarks[3].x : landmarks[4].x > landmarks[3].x) {
+            extended.push(noteMap['thumb']);
+        }
+        for (let i = 1; i < 5; i++) {
+            if (landmarks[tips[i]].y < landmarks[bases[i]].y - 0.02) {
+                extended.push(noteMap[names[i]]);
+            }
+        }
+        return extended;
+    }
+
+    function checkAllTenFingers() {
+        const lCount = countExtendedFingers(leftHand);
+        const rCount = countExtendedFingers(rightHand);
+        return lCount >= 4 && rCount >= 4; // pretty much all fingers open
+    }
+
+    function recognizeChord(landmarks) {
+        if (!landmarks) return null;
+        const tips  = [8, 12, 16, 20];
+        const bases = [5,  9, 13, 17];
+        let pressing = [];
+        for (let i = 0; i < 4; i++) {
+            if (landmarks[tips[i]].y > landmarks[bases[i]].y + 0.02) pressing.push(i);
+        }
+        const n = pressing.length;
+        if (n === 0) return 'Em';
+        if (n === 4) return 'F';
+        if (n === 3) return pressing.includes(0) && pressing.includes(1) && pressing.includes(2) ? 'C' : 'G';
+        if (n === 2) return pressing.includes(1) && pressing.includes(2) ? 'D' : 'Am';
+        if (n === 1) return 'Dm';
+        return 'Em';
+    }
+
+    function detectStrum(landmarks) {
+        if (!landmarks) return false;
+        const y = landmarks[12].y;
+        if (lastRightHandY === null) { lastRightHandY = y; return false; }
+        const delta = Math.abs(y - lastRightHandY);
+        lastRightHandY = y;
+        const now = Date.now();
+        if (delta > STRUM_THRESHOLD && now - lastStrumTime > STRUM_COOLDOWN) {
+            lastStrumTime = now;
+            return true;
+        }
+        return false;
+    }
+
+    function enterPianoMode() {
+        if (isPianoMode) return;
+        isPianoMode = true;
+        document.getElementById('modeLabel').textContent = 'PIANO';
+        document.getElementById('modeBadge').classList.add('piano-mode');
+        document.getElementById('guitarSection').style.display = 'none';
+        document.getElementById('pianoSection').style.display = 'flex';
+        document.getElementById('pianoSection').style.flexDirection = 'column';
+        document.getElementById('pianoSection').style.gap = '6px';
+        document.getElementById('guitarInstructions').style.display = 'none';
+        document.getElementById('pianoInstructions').style.display = 'block';
+        document.getElementById('pianoHint').classList.add('visible');
+        document.getElementById('videoWrap').classList.add('piano-active');
+        document.getElementById('displayLabel').textContent = 'Notes Playing';
+        document.getElementById('currentChord').classList.add('piano-val');
+        lastPianoNotes = [];
+    }
+
+    function exitPianoMode() {
+        if (!isPianoMode) return;
+        isPianoMode = false;
+        document.getElementById('modeLabel').textContent = 'GUITAR';
+        document.getElementById('modeBadge').classList.remove('piano-mode');
+        document.getElementById('guitarSection').style.display = 'flex';
+        document.getElementById('pianoSection').style.display = 'none';
+        document.getElementById('guitarInstructions').style.display = 'block';
+        document.getElementById('pianoInstructions').style.display = 'none';
+        document.getElementById('pianoHint').classList.remove('visible');
+        document.getElementById('videoWrap').classList.remove('piano-active');
+        document.getElementById('displayLabel').textContent = 'Current Chord';
+        document.getElementById('currentChord').classList.remove('piano-val');
+    }
+
+    function handlePianoMode() {
+        const leftNotes  = getExtendedFingerNames(leftHand,  true);
+        const rightNotes = getExtendedFingerNames(rightHand, false);
+        const allNotes = [...leftNotes, ...rightNotes];
+
+        // Update note row highlights
+        document.querySelectorAll('.note-row').forEach(row => {
+            row.classList.toggle('active', allNotes.includes(row.dataset.note));
+        });
+
+        const now = Date.now();
+        const changed = JSON.stringify(allNotes) !== JSON.stringify(lastPianoNotes);
+
+        if (allNotes.length > 0 && changed && now - lastPianoTime > PIANO_COOLDOWN) {
+            lastPianoTime = now;
+            lastPianoNotes = allNotes;
+            allNotes.forEach(note => playNote(note));
+            const display = document.getElementById('currentChord');
+            display.textContent = allNotes.join(' ');
+            display.classList.add('active');
+            flashVideo('piano-strum');
+        } else if (allNotes.length === 0) {
+            const display = document.getElementById('currentChord');
+            display.textContent = '—';
+            display.classList.remove('active');
+        }
+
+        // Check if all 10 fingers shown → switch back to guitar
+        if (checkAllTenFingers() && now - pianoModeCooldown > 2000) {
+            pianoModeCooldown = now;
+            exitPianoMode();
+        }
+    }
+
+    function flashVideo(cls) {
+        const vw = document.getElementById('videoWrap');
+        vw.classList.add(cls);
+        setTimeout(() => vw.classList.remove(cls), 400);
+    }
+
+    function onResults(results) {
+        const canvas = document.getElementById('canvas');
+        const ctx    = canvas.getContext('2d');
+        const video  = document.getElementById('webcam');
+        canvas.width  = video.videoWidth;
+        canvas.height = video.videoHeight;
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        identifyHands(results);
+
+        // Draw guitar strings only in guitar mode
+        if (!isPianoMode) drawStrings(ctx, canvas.width, canvas.height);
+
+        // Draw hands
+        if (leftHand)  drawHand(ctx, leftHand,  canvas.width, canvas.height, isPianoMode ? 'rgba(74,222,128,0.7)' : 'rgba(212,160,80,0.75)', 'L');
+        if (rightHand) drawHand(ctx, rightHand, canvas.width, canvas.height, isPianoMode ? 'rgba(74,222,128,0.5)' : 'rgba(212,160,80,0.5)',  'R');
+
+        // Mode logic
+        if (!isPianoMode) {
+            // Check for piano trigger: both hands, all fingers extended
+            if (leftHand && rightHand && checkAllTenFingers() && Date.now() - pianoModeCooldown > 2000) {
+                pianoModeCooldown = Date.now();
+                enterPianoMode();
+                return;
+            }
+
+            if (leftHand) {
+                currentChord = recognizeChord(leftHand);
+                updateGuitarDisplay(currentChord, true);
+            } else {
+                currentChord = null;
+                updateGuitarDisplay(null, false);
+            }
+
+            if (rightHand && currentChord && detectStrum(rightHand)) {
+                playGuitar(currentChord, 0.35);
+                flashVideo('strum');
+            }
+        } else {
+            handlePianoMode();
+        }
+    }
+
+    function drawStrings(ctx, w, h) {
+        const spacing = w / 7;
+        ctx.strokeStyle = 'rgba(212,160,80,0.12)';
+        ctx.lineWidth = 1.5;
+        for (let i = 0; i < 6; i++) {
+            const x = spacing + i * spacing;
+            ctx.beginPath();
+            ctx.moveTo(x, h * 0.15);
+            ctx.lineTo(x, h * 0.85);
+            ctx.stroke();
+        }
+        ctx.strokeStyle = 'rgba(255,255,255,0.05)';
+        ctx.lineWidth = 1;
+        for (let i = 0; i < 4; i++) {
+            const y = h * 0.15 + i * h * 0.175;
+            ctx.beginPath();
+            ctx.moveTo(spacing, y);
+            ctx.lineTo(spacing + 5 * spacing, y);
+            ctx.stroke();
+        }
+    }
+
+    function drawHand(ctx, landmarks, w, h, color, label) {
+        const conns = [
+            [0,1],[1,2],[2,3],[3,4],
+            [0,5],[5,6],[6,7],[7,8],
+            [0,9],[9,10],[10,11],[11,12],
+            [0,13],[13,14],[14,15],[15,16],
+            [0,17],[17,18],[18,19],[19,20],
+            [5,9],[9,13],[13,17]
+        ];
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2.5;
+        conns.forEach(([a, b]) => {
+            ctx.beginPath();
+            ctx.moveTo(landmarks[a].x * w, landmarks[a].y * h);
+            ctx.lineTo(landmarks[b].x * w, landmarks[b].y * h);
+            ctx.stroke();
+        });
+        landmarks.forEach((lm, idx) => {
+            const x = lm.x * w, y = lm.y * h;
+            ctx.beginPath();
+            ctx.arc(x, y, idx === 0 ? 8 : 5, 0, Math.PI * 2);
+            ctx.fillStyle = color;
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(255,255,255,0.6)';
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+        });
+    }
+
+    function updateGuitarDisplay(chord, ready) {
+        const el  = document.getElementById('currentChord');
+        const st  = document.getElementById('status');
+        const dot = document.getElementById('statusDot');
+
+        document.querySelectorAll('.chord-row').forEach(r => {
+            r.classList.toggle('active', chord && r.dataset.chord === chord);
+        });
+
+        if (chord && ready) {
+            el.textContent = chord;
+            el.classList.add('active');
+            st.textContent = `${chord} — Strum with right hand`;
+            dot.classList.add('ready');
+        } else if (!leftHand) {
+            el.textContent = '—';
+            el.classList.remove('active');
+            st.textContent = 'Show hands — Left: chord  Right: strum';
+            dot.classList.remove('ready');
+        } else {
+            el.textContent = chord || '—';
+            el.classList.remove('active');
+            st.textContent = 'Right hand needed to strum';
+            dot.classList.remove('ready');
+        }
+    }
+
+    async function startTracking() {
+        const btn = document.getElementById('startBtn');
+        btn.disabled = true;
+        btn.textContent = '● Loading...';
+        try {
+            initAudio();
+            await setupCamera();
+
+            hands = new Hands({ locateFile: f => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${f}` });
+            hands.setOptions({ maxNumHands: 2, modelComplexity: 1, minDetectionConfidence: 0.7, minTrackingConfidence: 0.7 });
+            hands.onResults(onResults);
+
+            const video = document.getElementById('webcam');
+            camera = new Camera(video, {
+                onFrame: async () => { await hands.send({ image: video }); },
+                width: 1280, height: 720
+            });
+            await camera.start();
+            btn.textContent = '● Playing';
+            document.getElementById('status').textContent = 'Ready — show your hands!';
+            document.getElementById('statusDot').classList.add('ready');
+        } catch (e) {
+            console.error(e);
+            btn.disabled = false;
+            btn.textContent = '▶ Start Playing';
+            alert('Error: ' + e.message);
+        }
+    }
+
+    document.getElementById('startBtn').addEventListener('click', startTracking);
+
+    window.addEventListener('load', () => {
+        setTimeout(() => document.getElementById('loading').classList.add('hidden'), 900);
+    });
+</script>
+</body>
+</html>
